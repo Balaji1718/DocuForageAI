@@ -145,9 +145,31 @@ def create_report_router(
         return {"status": "ok", "time": datetime.now(timezone.utc).isoformat()}
 
     @router.get("/files/{filename}")
-    def get_file(filename: str):
+    def get_file(filename: str, user=Depends(verify_token)):
+        uid = user.get("uid")
+        if not uid:
+            raise HTTPException(status_code=401, detail="Unauthorized")
+
         safe = safe_filename(filename)
-        path = output_dir / safe
+        base_dir = output_dir.resolve()
+        path = (base_dir / safe).resolve()
+        if not path.is_relative_to(base_dir) or path == base_dir:
+            raise HTTPException(status_code=400, detail="Invalid filename")
+
+        owned = False
+        for doc in db.collection("reports").where("userId", "==", uid).stream():
+            data = doc.to_dict() or {}
+            for key in ("pdfUrl", "docxUrl"):
+                raw_url = str(data.get(key) or "").strip()
+                if raw_url and Path(raw_url.split("?", 1)[0]).name == safe:
+                    owned = True
+                    break
+            if owned:
+                break
+
+        if not owned:
+            raise HTTPException(status_code=403, detail="Forbidden")
+
         if not path.exists():
             raise HTTPException(status_code=404, detail="File not found")
         media = (
