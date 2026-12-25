@@ -126,6 +126,33 @@ def test_get_file_allows_owner_download(tmp_path: Path):
 
 
 def test_get_file_blocks_path_traversal(tmp_path: Path):
+    outside_file = tmp_path.parent / "outside-secret.txt"
+    outside_file.write_text("TOP_SECRET_OUTSIDE", encoding="utf-8")
     client = TestClient(_build_app(tmp_path))
-    res = client.get("/files/..%2F..%2Fsecret.txt", headers={"Authorization": "Bearer token-a"})
+    res = client.get("/files/..%2Foutside-secret.txt", headers={"Authorization": "Bearer token-a"})
     assert res.status_code in (400, 403, 404)
+    assert "TOP_SECRET_OUTSIDE" not in res.text
+
+
+def test_get_file_returns_404_when_owned_file_missing(tmp_path: Path):
+    docs = [
+        _FakeDoc(
+            "rep-missing",
+            {
+                "userId": "user-a",
+                "pdfUrl": "/files/missing-report.pdf",
+                "docxUrl": "",
+            },
+        )
+    ]
+
+    def verify_token(authorization: str | None = Header(default=None)):
+        if authorization == "Bearer token-a":
+            return {"uid": "user-a"}
+        raise HTTPException(status_code=401, detail="Unauthorized")
+
+    app = FastAPI()
+    app.include_router(create_report_router(_FakeDB(docs), tmp_path, 10000, verify_token))
+    client = TestClient(app)
+    res = client.get("/files/missing-report.pdf", headers={"Authorization": "Bearer token-a"})
+    assert res.status_code == 404
