@@ -51,6 +51,10 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
+      - name: Initialize template registry schema
+        run: |
+          python -c "import os, pathlib, psycopg; sql = pathlib.Path('services/generation_v2/sql/001_create_templates.sql').read_text(); conn = psycopg.connect(os.environ['GENV2_TEMPLATE_REGISTRY_DSN'], autocommit=True); conn.execute(sql); conn.close()"
+
       - name: Run generation_v2 regression suite
         run: |
           pytest -q tests/test_generation_v2_phase1.py tests/test_generation_v2_phase2.py tests/test_generation_v2_phase3.py tests/test_generation_v2_phase4.py tests/test_generation_v2_phase5.py tests/test_generation_v2_phase6.py tests/test_generation_v2_final_phase.py
